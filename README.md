@@ -26,7 +26,7 @@ $ npm install -g @hesed/jira
 $ jira COMMAND
 running command...
 $ jira (--version)
-@hesed/jira/1.4.0 linux-x64 node-v22.23.3
+@hesed/jira/1.4.0 linux-x64 node-v24.22.1
 $ jira --help [COMMAND]
 USAGE
   $ jira COMMAND
@@ -59,6 +59,7 @@ USAGE
 * [`jira jira issue delete ISSUEID`](#jira-jira-issue-delete-issueid)
 * [`jira jira issue dev ISSUEID`](#jira-jira-issue-dev-issueid)
 * [`jira jira issue link ISSUEID LINKEDISSUEID`](#jira-jira-issue-link-issueid-linkedissueid)
+* [`jira jira issue move ISSUEID`](#jira-jira-issue-move-issueid)
 * [`jira jira issue search JQL`](#jira-jira-issue-search-jql)
 * [`jira jira issue transition ISSUEID TRANSITIONID`](#jira-jira-issue-transition-issueid-transitionid)
 * [`jira jira issue transitions ISSUEID`](#jira-jira-issue-transitions-issueid)
@@ -701,6 +702,55 @@ EXAMPLES
 ```
 
 _See code: [src/commands/jira/issue/link.ts](https://github.com/hesedcasa/jira/blob/v1.4.0/src/commands/jira/issue/link.ts)_
+
+## `jira jira issue move ISSUEID`
+
+Move an issue to another project via the bulk-move endpoint, optionally changing the issue type, mapping the current status to a target status, and supplying target-mandatory field values
+
+```
+USAGE
+  $ jira jira issue move ISSUEID --project <value> [--field <value>...] [--issuetype <value>] [-p <value>] [--status
+    <value>] [--toon]
+
+ARGUMENTS
+  ISSUEID  Issue ID or issue key to move
+
+FLAGS
+  -p, --profile=<value>    Authentication profile name
+      --field=<value>...   Target mandatory field in key=value format
+      --issuetype=<value>  Target issue type ID or exact name, as offered by the destination project. Omitted, the
+                           source type is kept when the destination supports it
+      --project=<value>    (required) Destination project key or ID
+      --status=<value>     Target status ID or exact name for the destination issue type; the current status is mapped
+                           to it within the move
+      --toon               Format output as toon
+
+DESCRIPTION
+  Move an issue to another project via the bulk-move endpoint, optionally changing the issue type, mapping the current
+  status to a target status, and supplying target-mandatory field values
+
+EXAMPLES
+  $ jira jira issue move PROJ-123 --project TGT
+
+  $ jira jira issue move PROJ-123 --project TGT --issuetype Bug
+
+  $ jira jira issue move PROJ-123 --project TGT --issuetype Bug --status Ready
+
+  $ jira jira issue move PROJ-123 --project TGT --issuetype Bug --status Ready --field customfield_10409="Steps to reproduce…" --profile work
+
+  $ jira jira issue move 10001 --project 10002 --field customfield_10409=@steps.md --field labels='["from-move"]'
+
+  $ jira jira issue move PROJ-123 --project TGT --issuetype 10003 --status 10021
+
+FLAG DESCRIPTIONS
+  --field=<value>...  Target mandatory field in key=value format
+
+    Target mandatory field in key=value format (repeatable). Values starting with { or [ are parsed as JSON. A value of
+    @<path> is read from that file (@- for stdin; @@ for a literal @). Text and Markdown values are sent as ADF with
+    retain:true
+```
+
+_See code: [src/commands/jira/issue/move.ts](https://github.com/hesedcasa/jira/blob/v1.4.0/src/commands/jira/issue/move.ts)_
 
 ## `jira jira issue search JQL`
 
