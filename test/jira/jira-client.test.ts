@@ -33,6 +33,7 @@ describe('jira-client', () => {
       getTransitions: async () => ({data: {transitions: []}, success: true}),
       getUser: async () => ({data: {accountId: 'user1'}, success: true}),
       listProjects: async () => ({data: [{id: '10000', key: 'TEST'}], success: true}),
+      moveIssue: async () => ({data: {status: 'moved'}, success: true}),
       searchIssues: async () => ({data: {issues: [], total: 0}, success: true}),
       testConnection: async () => ({data: {version: '8.0.0'}, success: true}),
       updateComment: async () => ({data: {id: '10001'}, success: true}),
