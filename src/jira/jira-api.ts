@@ -14,7 +14,7 @@ import {Buffer} from 'node:buffer'
 import path from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 
-import {adfToMarkdown, isAdfDocument} from '../adf-to-markdown.js'
+import {type AdfNode, adfToMarkdown, isAdfDocument} from '../adf-to-markdown.js'
 import {callJira, errorToApiResult} from '../api-result.js'
 import {markdownToAdfDocument} from '../markdown.js'
 import {configureFetchProxy} from '../proxy.js'
@@ -96,7 +96,8 @@ type ProjectRef = {id?: string; key?: string; name?: string}
  * JSON, and `value` is an object). Both carry `retain: true` — the supplied
  * value wins over the source issue's own.
  */
-type MoveFieldValue = {retain: true; type: 'adf' | 'raw'; value: Record<string, unknown>} | {retain: true; value: string[]}
+type MoveFieldValue =
+  {retain: true; type: 'adf' | 'raw'; value: Record<string, unknown>} | {retain: true; value: string[]}
 
 /** One entry of the bulk-move payload's `targetToSourcesMapping` record. */
 type MoveTargetMapping = {
@@ -267,21 +268,37 @@ function isIssueInProject(issue: RawIssue, project: ProjectRef): boolean {
 const normalizeComparisonText = (text: string): string => text.replaceAll('\r\n', '\n').trimEnd()
 
 /**
- * Reduce a requested or landed value to a comparable form. ADF documents
- * compare through their Markdown, so Jira re-serializing a document does not
- * read as a mismatch. Jira option objects compare by identity — Jira decorates
- * them with `self`/avatar noise and may add the `id` the caller did not send.
- * Everything else compares structurally, key order irrelevant.
+ * The comparable text of a plain-text or Markdown value: read back through the
+ * same document→Markdown path the payload sends, so Jira dropping a trailing
+ * newline or re-serializing structure never reads as a mismatch.
+ */
+const documentToText = (markdown: string): string =>
+  normalizeComparisonText(adfToMarkdown(markdownToAdfDocument(markdown) as unknown as AdfNode))
+
+/**
+ * Reduce a requested or landed value to a comparable form. ADF documents and
+ * plain text compare through their Markdown, so Jira re-serializing a document
+ * does not read as a mismatch. Jira option objects compare by identity — Jira
+ * decorates them with `self`/avatar noise and may add the `id` the caller did
+ * not send. Everything else compares structurally, key order irrelevant.
  */
 function normalizeValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map((item) => normalizeValue(item))
   if (isAdfDocument(value)) return normalizeComparisonText(adfToMarkdown(value))
+  if (typeof value === 'string') return documentToText(value)
   if (typeof value === 'object' && value !== null) {
     const record = value as Record<string, unknown>
-    if (typeof record.id === 'string') return {id: record.id}
-    if (typeof record.value === 'string' && Object.keys(record).length > 1) return {value: record.value}
+    if (typeof record.id === 'string') {
+      return record.child === undefined ? {id: record.id} : {child: normalizeValue(record.child), id: record.id}
+    }
+
+    if (typeof record.value === 'string' && Object.keys(record).length > 1) {
+      return record.child === undefined
+        ? {value: record.value}
+        : {child: normalizeValue(record.child), value: record.value}
+    }
+
     const entries = Object.entries(record).map(([key, item]): [string, unknown] => [key, normalizeValue(item)])
-     
     entries.sort(([left], [right]) => (left < right ? -1 : 1))
     return Object.fromEntries(entries)
   }
@@ -289,27 +306,36 @@ function normalizeValue(value: unknown): unknown {
   return value
 }
 
-/** The identifying parts of a Jira option object (`id`/`value`), without its `self`/avatar noise. */
-const optionIdentity = (value: unknown): undefined | {id?: string; value?: string} => {
+/** The identifying parts of a Jira option object (`id`/`value`/`child`), without its `self`/avatar noise. */
+type OptionIdentity = {child?: OptionIdentity; id?: string; value?: string}
+
+const optionIdentity = (value: unknown): OptionIdentity | undefined => {
   if (typeof value !== 'object' || value === null || isAdfDocument(value)) return undefined
   const record = value as Record<string, unknown>
   const id = typeof record.id === 'string' ? record.id : undefined
   const optionValue = typeof record.value === 'string' ? record.value : undefined
-  return id === undefined && optionValue === undefined ? undefined : {id, value: optionValue}
+  if (id === undefined && optionValue === undefined) return undefined
+  const child = optionIdentity(record.child)
+  return child === undefined ? {id, value: optionValue} : {child, id, value: optionValue}
 }
 
 /**
  * Jira option objects compare by identity: the same `id` or the same `value`
  * matches, whichever side carries — Jira routinely adds the `id` (and `self`)
- * the caller did not send.
+ * the caller did not send. A cascading select's `child` must match too when
+ * the request names one; a child the request did not name is Jira-side detail.
  */
 function isSameOption(requested: unknown, landed: unknown): boolean {
   const requestedOption = optionIdentity(requested)
   const landedOption = optionIdentity(landed)
   if (requestedOption === undefined || landedOption === undefined) return false
-  return (
+  const isIdentityMatch =
     (requestedOption.id !== undefined && requestedOption.id === landedOption.id) ||
     (requestedOption.value !== undefined && requestedOption.value === landedOption.value)
+  if (!isIdentityMatch) return false
+  return (
+    requestedOption.child === undefined ||
+    (landedOption.child !== undefined && isSameOption(requestedOption.child, landedOption.child))
   )
 }
 
@@ -337,7 +363,8 @@ function collectMismatches(input: {
   const mismatches: string[] = []
   const fields = (input.issue.fields ?? {}) as Record<string, unknown>
   const observedType = fields.issuetype as undefined | {id?: string; name?: string}
-  if (observedType?.id !== input.issueType.id && observedType?.name !== input.issueType.name) mismatches.push('issuetype')
+  if (observedType?.id !== input.issueType.id && observedType?.name !== input.issueType.name)
+    mismatches.push('issuetype')
 
   if (input.targetStatus !== undefined) {
     const observedStatus = fields.status as undefined | {id?: string; name?: string}
@@ -381,7 +408,8 @@ function moveFailureResult(context: {issueId?: string; originalKey?: string}, er
   )
 }
 
-const projectLabel = (project?: {id?: string; key?: string}): string => project?.key ?? project?.id ?? 'the source project'
+const projectLabel = (project?: {id?: string; key?: string}): string =>
+  project?.key ?? project?.id ?? 'the source project'
 
 /** How the submit step ended: acknowledged with a task, rejected, or ambiguous. */
 type MoveSubmission = {
@@ -1260,7 +1288,8 @@ export class JiraApi {
       // 2. Resolve the destination identifiers. Same project fails before any move is submitted.
       const destination = await this.resolveDestinationProject(source, options.project)
       const issueType = await this.resolveDestinationIssueType(destination, options.issuetype, source)
-      const targetStatus = options.status === undefined ? undefined : resolveDestinationStatus(issueType, options.status)
+      const targetStatus =
+        options.status === undefined ? undefined : resolveDestinationStatus(issueType, options.status)
 
       // 3. Build and submit the single move.
       const submission = await this.submitMove(
@@ -1599,8 +1628,7 @@ export class JiraApi {
   private async submitMove(payload: SubmitBulkMove): Promise<MoveSubmission> {
     try {
       const submitted = (await callJira(async () => this.getClient().issueBulkOperations.submitBulkMove(payload))) as
-        | SubmittedBulkOperation
-        | undefined
+        SubmittedBulkOperation | undefined
       return {taskId: submitted?.taskId}
     } catch (error: unknown) {
       const status = httpStatusOf(error)
@@ -1672,13 +1700,13 @@ export class JiraApi {
    */
   private async readIssueSnapshot(issueIdOrKey: string, extraFields: readonly string[]): Promise<RawIssue> {
     const fields = [...new Set(['id', 'issuetype', 'key', 'project', 'status', ...extraFields])]
-    return (callJira(async () =>
+    return callJira(async () =>
       this.getHttpClient().sendRequest({
         method: 'GET',
         searchParams: {fields: fields.join(',')},
         url: `/rest/api/3/issue/${encodeURIComponent(issueIdOrKey)}`,
       }),
-    ))
+    )
   }
 
   /**
@@ -1695,7 +1723,9 @@ export class JiraApi {
       (project.id !== undefined && project.id === sourceProject?.id) ||
       (project.key !== undefined && project.key.toLowerCase() === sourceProject?.key?.toLowerCase())
     if (isSameProject) {
-      throw new Error(`Issue ${source.key ?? source.id} is already in project ${project.key ?? project.id}; nothing to move`)
+      throw new Error(
+        `Issue ${source.key ?? source.id} is already in project ${project.key ?? project.id}; nothing to move`,
+      )
     }
 
     return project
@@ -1714,9 +1744,9 @@ export class JiraApi {
     source: RawIssue,
   ): Promise<IssueTypeWithStatus> {
     const where = `in destination project ${project.key ?? project.id}`
-    const types = (await callJira(async () =>
+    const types = await callJira(async () =>
       this.getClient().projects.getAllStatuses({projectIdOrKey: project.id ?? project.key!}),
-    ))
+    )
     if (!Array.isArray(types)) {
       throw new TypeError(`Could not read the issue types of destination project ${project.key ?? project.id}`)
     }

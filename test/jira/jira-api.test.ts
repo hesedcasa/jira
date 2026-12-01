@@ -1034,7 +1034,9 @@ describe('JiraApi', () => {
 
         // Queue polled to the terminal state, then verified by re-read.
         expect(sleeps).to.deep.equal([3000, 3000])
-        expect(fetched.requests.filter((request) => request.url.includes('/rest/api/3/bulk/queue/'))).to.have.lengthOf(3)
+        expect(fetched.requests.filter((request) => request.url.includes('/rest/api/3/bulk/queue/'))).to.have.lengthOf(
+          3,
+        )
       } finally {
         fetched.restore()
       }
@@ -1269,7 +1271,10 @@ describe('JiraApi', () => {
     it('reports a Jira 4xx rejection as failed with Jira’s message, without polling', async () => {
       const fetched = scriptFetch(
         moveScenarioResponder({
-          submitBody: {errorMessages: ['Issue type is required'], errors: {customfield_100: 'Custom field is required'}},
+          submitBody: {
+            errorMessages: ['Issue type is required'],
+            errors: {customfield_100: 'Custom field is required'},
+          },
           submitStatus: 400,
         }),
       )
@@ -1426,6 +1431,103 @@ describe('JiraApi', () => {
 
         expect(result.success).to.equal(true)
         expect((result.data as Record<string, unknown>).status).to.equal('moved')
+      } finally {
+        fetched.restore()
+      }
+    })
+
+    it('matches requested Markdown ending in a newline, which the saved document drops', async () => {
+      const fetched = scriptFetch(
+        moveScenarioResponder({
+          finalIssue: movedIssue({
+            customfield_100: {
+              content: [{attrs: {}, content: [{marks: [], text: 'Steps', type: 'text'}], type: 'paragraph'}],
+              type: 'doc',
+            },
+          }),
+        }),
+      )
+      const {timing} = moveTiming()
+
+      try {
+        const result = await jiraApi.moveIssue('SRC-1', {fields: {customfield_100: 'Steps\n'}, project: 'TGT'}, timing)
+
+        expect(result.success).to.equal(true)
+        expect((result.data as Record<string, unknown>).status).to.equal('moved')
+      } finally {
+        fetched.restore()
+      }
+    })
+
+    it('matches a landed cascading select whose child matches the requested child', async () => {
+      const fetched = scriptFetch(
+        moveScenarioResponder({
+          finalIssue: movedIssue({
+            customfield_102: {child: {id: '10301', self: '', value: 'A'}, id: '10300', self: '', value: 'Parent'},
+          }),
+        }),
+      )
+      const {timing} = moveTiming()
+
+      try {
+        const result = await jiraApi.moveIssue(
+          'SRC-1',
+          {fields: {customfield_102: '{"value":"Parent","child":{"value":"A"}}'}, project: 'TGT'},
+          timing,
+        )
+
+        expect(result.success).to.equal(true)
+        expect((result.data as Record<string, unknown>).status).to.equal('moved')
+      } finally {
+        fetched.restore()
+      }
+    })
+
+    it('reports a cascading select whose saved child differs as moved_incomplete', async () => {
+      const fetched = scriptFetch(
+        moveScenarioResponder({
+          finalIssue: movedIssue({
+            customfield_102: {child: {id: '10302', self: '', value: 'B'}, id: '10300', self: '', value: 'Parent'},
+          }),
+        }),
+      )
+      const {timing} = moveTiming()
+
+      try {
+        const result = await jiraApi.moveIssue(
+          'SRC-1',
+          {fields: {customfield_102: '{"value":"Parent","child":{"value":"A"}}'}, project: 'TGT'},
+          timing,
+        )
+
+        expect(result.success).to.equal(true)
+        const data = result.data as Record<string, unknown>
+        expect(data.status).to.equal('moved_incomplete')
+        expect(data.mismatches).to.deep.equal(['customfield_102'])
+      } finally {
+        fetched.restore()
+      }
+    })
+
+    it('reports a cascading select saved without the requested child as moved_incomplete', async () => {
+      const fetched = scriptFetch(
+        moveScenarioResponder({
+          finalIssue: movedIssue({customfield_102: {id: '10300', self: '', value: 'Parent'}}),
+        }),
+      )
+      const {timing} = moveTiming()
+
+      try {
+        const result = await jiraApi.moveIssue(
+          'SRC-1',
+          {fields: {customfield_102: '{"value":"Parent","child":{"value":"A"}}'}, project: 'TGT'},
+          timing,
+        )
+
+        expect(result.success).to.equal(true)
+        const data = result.data as Record<string, unknown>
+        expect(data.status).to.equal('moved_incomplete')
+        expect(data.mismatches).to.deep.equal(['customfield_102'])
       } finally {
         fetched.restore()
       }
@@ -1662,7 +1764,9 @@ describe('JiraApi', () => {
     })
 
     it('reports failure with a check-first warning when an ambiguous submission did not move the issue', async () => {
-      const fetched = scriptFetch(moveScenarioResponder({finalIssue: sourceIssue(), submitThrow: new Error('network down')}))
+      const fetched = scriptFetch(
+        moveScenarioResponder({finalIssue: sourceIssue(), submitThrow: new Error('network down')}),
+      )
       const {timing} = moveTiming()
 
       try {
@@ -1703,7 +1807,9 @@ describe('JiraApi', () => {
         expect(result.success).to.equal(false)
         expect(sleeps).to.deep.equal([3000])
         expect(fetched.requests.filter((request) => request.method === 'POST')).to.have.lengthOf(1)
-        expect(fetched.requests.filter((request) => request.url.includes('/rest/api/3/bulk/queue/'))).to.have.lengthOf(0)
+        expect(fetched.requests.filter((request) => request.url.includes('/rest/api/3/bulk/queue/'))).to.have.lengthOf(
+          0,
+        )
       } finally {
         fetched.restore()
       }
