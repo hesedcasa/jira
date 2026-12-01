@@ -268,24 +268,26 @@ function isIssueInProject(issue: RawIssue, project: ProjectRef): boolean {
 const normalizeComparisonText = (text: string): string => text.replaceAll('\r\n', '\n').trimEnd()
 
 /**
- * The comparable text of a plain-text or Markdown value: read back through the
+ * The comparable text of a requested rich-text value: read back through the
  * same document→Markdown path the payload sends, so Jira dropping a trailing
- * newline or re-serializing structure never reads as a mismatch.
+ * newline or re-serializing structure never reads as a mismatch. Only plain
+ * strings sent as documents use this — raw strings are compared verbatim.
  */
 const documentToText = (markdown: string): string =>
   normalizeComparisonText(adfToMarkdown(markdownToAdfDocument(markdown) as unknown as AdfNode))
 
 /**
- * Reduce a requested or landed value to a comparable form. ADF documents and
- * plain text compare through their Markdown, so Jira re-serializing a document
- * does not read as a mismatch. Jira option objects compare by identity — Jira
+ * Reduce a requested or landed value to a comparable form. ADF documents
+ * compare through their Markdown, so Jira re-serializing a document does not
+ * read as a mismatch; plain strings compare exactly, because raw array and
+ * raw-object payloads are sent verbatim and two different raw strings must
+ * never read as equal. Jira option objects compare by identity — Jira
  * decorates them with `self`/avatar noise and may add the `id` the caller did
  * not send. Everything else compares structurally, key order irrelevant.
  */
 function normalizeValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map((item) => normalizeValue(item))
   if (isAdfDocument(value)) return normalizeComparisonText(adfToMarkdown(value))
-  if (typeof value === 'string') return documentToText(value)
   if (typeof value === 'object' && value !== null) {
     const record = value as Record<string, unknown>
     if (typeof record.id === 'string') {
@@ -342,6 +344,13 @@ function isSameOption(requested: unknown, landed: unknown): boolean {
 function isSameValue(requested: unknown, landed: unknown): boolean {
   if (Array.isArray(requested) && Array.isArray(landed)) {
     return requested.length === landed.length && requested.every((item, index) => isSameValue(item, landed[index]))
+  }
+
+  // A plain string goes over as a rich-text document, so when the issue read
+  // one back, compare the two through their Markdown. Raw strings — array and
+  // raw-object payloads are sent verbatim — already compare exactly.
+  if (typeof requested === 'string' && isAdfDocument(landed)) {
+    return documentToText(requested) === normalizeComparisonText(adfToMarkdown(landed))
   }
 
   if (JSON.stringify(normalizeValue(requested)) === JSON.stringify(normalizeValue(landed))) return true

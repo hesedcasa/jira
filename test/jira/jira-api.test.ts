@@ -1459,6 +1459,37 @@ describe('JiraApi', () => {
       }
     })
 
+    it('reports moved_incomplete when a raw array string landed different from the requested text', async () => {
+      const fetched = scriptFetch(moveScenarioResponder({finalIssue: movedIssue({labels: ['*urgent*']})}))
+      const {timing} = moveTiming()
+
+      try {
+        // Raw arrays are sent verbatim, so "_urgent_" landing as "*urgent*" is a real mismatch.
+        const result = await jiraApi.moveIssue('SRC-1', {fields: {labels: '["_urgent_"]'}, project: 'TGT'}, timing)
+
+        expect(result.success).to.equal(true)
+        const data = result.data as Record<string, unknown>
+        expect(data.status).to.equal('moved_incomplete')
+        expect(data.mismatches).to.deep.equal(['labels'])
+      } finally {
+        fetched.restore()
+      }
+    })
+
+    it('matches a raw array string that landed verbatim, without Markdown parsing', async () => {
+      const fetched = scriptFetch(moveScenarioResponder({finalIssue: movedIssue({labels: ['_urgent_']})}))
+      const {timing} = moveTiming()
+
+      try {
+        const result = await jiraApi.moveIssue('SRC-1', {fields: {labels: '["_urgent_"]'}, project: 'TGT'}, timing)
+
+        expect(result.success).to.equal(true)
+        expect((result.data as Record<string, unknown>).status).to.equal('moved')
+      } finally {
+        fetched.restore()
+      }
+    })
+
     it('matches a landed cascading select whose child matches the requested child', async () => {
       const fetched = scriptFetch(
         moveScenarioResponder({
