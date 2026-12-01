@@ -1,6 +1,6 @@
 import {type ApiResult, type AuthConfig, createApiClient} from '@hesed/plugin-lib'
 
-import {JiraApi} from './jira-api.js'
+import {JiraApi, type MoveIssueOptions} from './jira-api.js'
 
 const {clearClients, getClient} = createApiClient('Jira', (config: AuthConfig) => new JiraApi(config))
 
@@ -126,6 +126,11 @@ export async function testConnection(config: AuthConfig): Promise<ApiResult> {
 export async function doTransition(config: AuthConfig, issueIdOrKey: string, transitionId: string): Promise<ApiResult> {
   const jira = await getClient(config)
   return jira.doTransition(issueIdOrKey, transitionId)
+}
+
+export async function moveIssue(config: AuthConfig, issueIdOrKey: string, options: MoveIssueOptions): Promise<ApiResult> {
+  const jira = await getClient(config)
+  return jira.moveIssue(issueIdOrKey, options)
 }
 
 // eslint-disable-next-line max-params

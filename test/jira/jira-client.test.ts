@@ -3,6 +3,7 @@ import {expect} from 'chai'
 import esmock from 'esmock'
 
 describe('jira-client', () => {
+  let constructedConfig: unknown
   let jiraClient: any
   let mockJiraApi: any
   let mockJiraApiInstance: any
@@ -33,6 +34,7 @@ describe('jira-client', () => {
       getTransitions: async () => ({data: {transitions: []}, success: true}),
       getUser: async () => ({data: {accountId: 'user1'}, success: true}),
       listProjects: async () => ({data: [{id: '10000', key: 'TEST'}], success: true}),
+      moveIssue: async () => ({data: {status: 'moved'}, success: true}),
       searchIssues: async () => ({data: {issues: [], total: 0}, success: true}),
       testConnection: async () => ({data: {version: '8.0.0'}, success: true}),
       updateComment: async () => ({data: {id: '10001'}, success: true}),
@@ -40,9 +42,11 @@ describe('jira-client', () => {
       worklog: async () => ({data: {id: '10001', timeSpent: '1h'}, success: true}),
     }
 
-    // Mock the JiraApi class constructor
+    // Mock the JiraApi class constructor, recording the auth config it gets
+    constructedConfig = undefined
     mockJiraApi = class {
-      constructor() {
+      constructor(config: unknown) {
+        constructedConfig = config
         Object.assign(this, mockJiraApiInstance)
       }
     }
@@ -413,6 +417,41 @@ describe('jira-client', () => {
       const result = await jiraClient.doTransition(mockConfig, 'TEST-123', '1')
 
       expect(result.success).to.be.true
+    })
+  })
+
+  describe('moveIssue', () => {
+    it('delegates the issue reference and options verbatim and returns the result unchanged', async () => {
+      const options = {fields: {customfield_10409: 'Steps'}, issuetype: 'Bug', project: 'TGT', status: 'Ready'}
+      const expected = {
+        data: {issueId: '10001', key: 'TGT-7', status: 'moved', taskId: '117001'},
+        success: true,
+      }
+      let receivedIssueIdOrKey: unknown
+      let receivedOptions: unknown
+
+      mockJiraApiInstance.moveIssue = async (issueIdOrKey: unknown, moveOptions: unknown) => {
+        receivedIssueIdOrKey = issueIdOrKey
+        receivedOptions = moveOptions
+        return expected
+      }
+
+      const result = await jiraClient.moveIssue(mockConfig, 'PROJ-123', options)
+
+      expect(receivedIssueIdOrKey).to.equal('PROJ-123')
+      expect(receivedOptions).to.equal(options)
+      expect(result).to.equal(expected)
+    })
+
+    it('passes the auth config to the client and forwards an API failure unchanged', async () => {
+      const failure = {error: 'Issue PROJ-123 is already in project TGT; nothing to move', success: false}
+
+      mockJiraApiInstance.moveIssue = async () => failure
+
+      const result = await jiraClient.moveIssue(mockConfig, 'PROJ-123', {project: 'TGT'})
+
+      expect(constructedConfig).to.equal(mockConfig)
+      expect(result).to.equal(failure)
     })
   })
 
