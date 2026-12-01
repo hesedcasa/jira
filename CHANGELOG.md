@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.0](https://github.com/hesedcasa/jira/compare/v1.4.0...v1.5.0) (2026-12-01)
+
+
+### 🎉 Features
+
+* **issue:** add move command via bulk-move endpoint ([#215](https://github.com/hesedcasa/jira/issues/215)) ([f66b0ad](https://github.com/hesedcasa/jira/commit/f66b0adeaf96af2d5c1bc3d2f64468ebc02e817d))
+
 ## [1.4.0](https://github.com/hesedcasa/jira/compare/v1.3.3...v1.4.0) (2026-10-18)
 
 
