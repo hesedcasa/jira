@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.1](https://github.com/hesedcasa/jira/compare/v1.5.0...v1.5.1) (2026-12-10)
+
+
+### 🛠️ Fixes
+
+* use pull_request trigger for PR title validation ([8f1ff51](https://github.com/hesedcasa/jira/commit/8f1ff5136cc6d233a62e268816fabeedd3b0c98f))
+
 ## [1.5.0](https://github.com/hesedcasa/jira/compare/v1.4.0...v1.5.0) (2026-12-01)
 
 
